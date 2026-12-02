@@ -1,4 +1,0 @@
-# Reguly ZAP: id<TAB>AKCJA<TAB>komentarz   (AKCJA = IGNORE | INFO | WARN | FAIL)
-# Domyslnie wszystko jest WARN. Wyciszaj tylko swiadomie i z uzasadnieniem, np.:
-# 10098	IGNORE	(Cross-Domain Misconfiguration - zalozenie: CDN)
-# Lista id: https://www.zaproxy.org/docs/alerts/
