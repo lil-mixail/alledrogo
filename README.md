@@ -83,10 +83,11 @@ python manage.py test
 
 ## Skan DAST (OWASP ZAP)
 
-Workflow `.github/workflows/dast.yml` stawia aplikację w CI i skanuje ją OWASP ZAP:
+Workflow `.github/workflows/dast.yml` skanuje OWASP ZAP wdrożoną aplikację na AWS (adres ze zmiennej repo `DAST_TARGET_URL`, domyślnie `https://www.alledroogo.pl`):
 
-- każdy PR do `main` - baseline (pasywny, kilka minut)
-- poniedziałek 03:00 UTC i ręcznie (Actions → dast → Run workflow) - full scan z aktywnymi atakami
+- po każdym udanym deployu i w poniedziałek 03:00 UTC - baseline (pasywny, bezpieczny)
+- ręcznie (Actions → dast → Run workflow) - baseline albo full scan z aktywnymi atakami
 
+Uwaga: full scan atakuje prawdziwą aplikację i bazę (śmieciowe konta/komentarze, blokady logowania) - odpalać świadomie.
 Raport HTML/MD/JSON jest w artefaktach przebiegu. Wyjątki dopisujemy w `.zap/rules.tsv`.
-Na razie skan nie blokuje PR (`fail_action: false`) - po wyczyszczeniu alertów przestawić na `true`.
+Na razie skan nie blokuje (`fail_action: false`) - po wyczyszczeniu alertów przestawić na `true`.
