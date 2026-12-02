@@ -83,11 +83,13 @@ python manage.py test
 
 ## Skan DAST (OWASP ZAP)
 
-Workflow `.github/workflows/dast.yml` skanuje OWASP ZAP wdrożoną aplikację na AWS (adres ze zmiennej repo `DAST_TARGET_URL`, domyślnie `https://www.alledroogo.pl`):
+Workflow `.github/workflows/dast.yml` skanuje OWASP ZAP wersję stagingową na AWS. Adres bierze ze zmiennej `DAST_TARGET_URL` w środowisku `staging` (Settings → Environments → staging).
 
-- po każdym udanym deployu i w poniedziałek 03:00 UTC - baseline (pasywny, bezpieczny)
-- ręcznie (Actions → dast → Run workflow) - baseline albo full scan z aktywnymi atakami
+- po każdym udanym deployu na staging (branch `develop`) - baseline (pasywny)
+- poniedziałek 03:00 UTC - full scan z aktywnymi atakami
+- ręcznie (Actions → dast → Run workflow) - baseline albo full
 
-Uwaga: full scan atakuje prawdziwą aplikację i bazę (śmieciowe konta/komentarze, blokady logowania) - odpalać świadomie.
+Produkcji nie skanujemy (aktywne ataki zostawiają śmieci w bazie i mogą zablokować logowanie).
 Raport HTML/MD/JSON jest w artefaktach przebiegu. Wyjątki dopisujemy w `.zap/rules.tsv`.
 Na razie skan nie blokuje (`fail_action: false`) - po wyczyszczeniu alertów przestawić na `true`.
+Staging musi mieć adres skanu w `DJANGO_ALLOWED_HOSTS`.

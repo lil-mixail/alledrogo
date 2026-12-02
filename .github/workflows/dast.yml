@@ -1,12 +1,11 @@
-# DAST: skaner OWASP ZAP testuje wdrozona aplikacje na AWS z zewnatrz (jak atakujacy)
-#  - po kazdym udanym deployu (workflow "deploy") -> baseline: pasywny, bezpieczny
-#  - co tydzien                                   -> baseline
-#  - recznie                                      -> baseline albo full (aktywne ataki)
-# Adres celu: zmienna repo DAST_TARGET_URL (Settings -> Secrets and variables ->
-# Actions -> Variables), domyslnie https://www.alledroogo.pl
-# UWAGA: full scan wysyla ataki (SQLi, XSS, fuzzing formularzy) na prawdziwa aplikacje
-# z prawdziwa baza RDS - zostawia smieci (konta, komentarze), moze zablokowac logowanie
-# (limit prob) i zuzywa zasoby. Odpalac tylko recznie, najlepiej na srodowisku testowym.
+# DAST: skaner OWASP ZAP testuje wdrozona wersje STAGINGOWA na AWS z zewnatrz (jak atakujacy)
+#  - po kazdym udanym deployu na staging (workflow "deploy", branch develop) -> baseline (pasywny)
+#  - co tydzien                                                              -> full (aktywne ataki)
+#  - recznie                                                                 -> baseline albo full
+# Adres celu: zmienna DAST_TARGET_URL w GitHubie: Settings -> Environments -> staging ->
+# Environment variables (np. https://staging.alledroogo.pl albo adres ALB stagingu).
+# Produkcji ten workflow NIE skanuje - aktywne ataki zostawiaja smieci w bazie i moga
+# zablokowac logowanie. Skan prod = osobna decyzja.
 # Raporty (html/md/json) laduja w artefaktach przebiegu.
 
 name: dast
@@ -15,13 +14,13 @@ on:
   workflow_run:
     workflows: [deploy]
     types: [completed]
-    branches: [main]
+    branches: [develop]
   schedule:
     - cron: "0 3 * * 1"   # poniedzialek 03:00 UTC
   workflow_dispatch:
     inputs:
       scan:
-        description: "Rodzaj skanu (full = aktywne ataki na prawdziwa aplikacje!)"
+        description: "Rodzaj skanu (full = aktywne ataki na staging)"
         type: choice
         options: [baseline, full]
         default: baseline
@@ -32,11 +31,12 @@ permissions:
 
 # dwa skany naraz tej samej aplikacji nie maja sensu
 concurrency:
-  group: dast
+  group: dast-staging
   cancel-in-progress: false
 
 env:
-  TARGET: ${{ vars.DAST_TARGET_URL || 'https://www.alledroogo.pl' }}
+  # full: cron albo reczny wybor "full"; reszta (po deployu, reczny baseline) = baseline
+  FULL_SCAN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan == 'full')) && 'true' || 'false' }}
 
 jobs:
   zap:
@@ -44,24 +44,32 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # zmienne srodowiska staging (tak samo jak w deployu)
+    environment: staging
+    env:
+      TARGET: ${{ vars.DAST_TARGET_URL }}
     steps:
       - uses: actions/checkout@v4
 
-      # jak aplikacja nie odpowiada, lepiej wywalic sie tu z czytelnym bledem
-      # niz dostac pusty raport z ZAP
-      - name: czy aplikacja odpowiada
+      - name: czy cel jest ustawiony i odpowiada
         run: |
+          if [ -z "$TARGET" ]; then
+            echo "::error::Brak zmiennej DAST_TARGET_URL w srodowisku staging (Settings -> Environments -> staging)"
+            exit 1
+          fi
+          # jak aplikacja nie odpowiada, lepiej wywalic sie tu z czytelnym bledem
+          # niz dostac pusty raport z ZAP
           for i in $(seq 1 20); do
             CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$TARGET/" || true)
             echo "$(date +%T) $TARGET -> $CODE"
             case "$CODE" in 2*|3*) exit 0 ;; esac
             sleep 15
           done
-          echo "::error::$TARGET nie odpowiada (sprawdz zmienna DAST_TARGET_URL, ALB i security group)"
+          echo "::error::$TARGET nie odpowiada (sprawdz DAST_TARGET_URL, ALB, security group i DJANGO_ALLOWED_HOSTS na stagingu)"
           exit 1
 
       - name: ZAP baseline (pasywny)
-        if: github.event_name != 'workflow_dispatch' || inputs.scan == 'baseline'
+        if: env.FULL_SCAN != 'true'
         uses: zaproxy/action-baseline@v0.12.0
         with:
           target: ${{ env.TARGET }}
@@ -72,7 +80,7 @@ jobs:
           fail_action: false
 
       - name: ZAP full scan (aktywny)
-        if: github.event_name == 'workflow_dispatch' && inputs.scan == 'full'
+        if: env.FULL_SCAN == 'true'
         uses: zaproxy/action-full-scan@v0.10.0
         with:
           target: ${{ env.TARGET }}
