@@ -1,12 +1,14 @@
-# DAST: skaner OWASP ZAP testuje wdrozona wersje STAGINGOWA na AWS z zewnatrz (jak atakujacy)
+# DAST: skaner OWASP ZAP testuje wersje STAGINGOWA na AWS z zewnatrz, jako ZALOGOWANY
+# uzytkownik (konto testowe na stagingu), zeby objac strony dostepne po zalogowaniu.
 #  - po kazdym udanym deployu na staging (workflow "deploy", branch develop) -> baseline (pasywny)
 #  - co tydzien                                                              -> full (aktywne ataki)
 #  - recznie                                                                 -> baseline albo full
-# Adres celu: zmienna DAST_TARGET_URL w GitHubie: Settings -> Environments -> staging ->
-# Environment variables (np. https://staging.alledroogo.pl albo adres ALB stagingu).
-# Produkcji ten workflow NIE skanuje - aktywne ataki zostawiaja smieci w bazie i moga
-# zablokowac logowanie. Skan prod = osobna decyzja.
-# Raporty (html/md/json) laduja w artefaktach przebiegu.
+# W GitHubie: Settings -> Environments -> staging:
+#   Environment variables: DAST_TARGET_URL (np. https://staging.alledroogo.pl)
+#   Environment secrets:   DAST_USERNAME, DAST_PASSWORD (konto testowe, tylko staging!)
+# Plany skanu: .zap/plan-baseline.yaml i .zap/plan-full.yaml (ZAP Automation Framework).
+# Produkcji ten workflow NIE skanuje - aktywne ataki zostawiaja smieci w bazie.
+# Raporty (html/md/json) laduja w artefakcie "zap-report" przebiegu.
 
 name: dast
 
@@ -25,7 +27,7 @@ on:
         options: [baseline, full]
         default: baseline
 
-# ZAP nie potrzebuje AWS ani zapisu do repo (issues wylaczone nizej)
+# ZAP nie potrzebuje AWS ani zapisu do repo
 permissions:
   contents: read
 
@@ -43,49 +45,63 @@ jobs:
     # po deployu skanujemy tylko gdy deploy sie udal
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    # zmienne srodowiska staging (tak samo jak w deployu)
+    timeout-minutes: 50
+    # zmienne i sekrety srodowiska staging (tak samo jak w deployu)
     environment: staging
     env:
-      TARGET: ${{ vars.DAST_TARGET_URL }}
+      DAST_TARGET_URL: ${{ vars.DAST_TARGET_URL }}
+      DAST_USERNAME: ${{ secrets.DAST_USERNAME }}
+      DAST_PASSWORD: ${{ secrets.DAST_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: czy cel jest ustawiony i odpowiada
+      - name: czy cel i dane logowania sa ustawione, czy aplikacja odpowiada
         run: |
-          if [ -z "$TARGET" ]; then
-            echo "::error::Brak zmiennej DAST_TARGET_URL w srodowisku staging (Settings -> Environments -> staging)"
-            exit 1
-          fi
+          for V in DAST_TARGET_URL DAST_USERNAME DAST_PASSWORD; do
+            if [ -z "${!V}" ]; then
+              echo "::error::Brak $V w srodowisku staging (Settings -> Environments -> staging)"
+              exit 1
+            fi
+          done
           # jak aplikacja nie odpowiada, lepiej wywalic sie tu z czytelnym bledem
           # niz dostac pusty raport z ZAP
           for i in $(seq 1 20); do
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$TARGET/" || true)
-            echo "$(date +%T) $TARGET -> $CODE"
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$DAST_TARGET_URL/konto/logowanie/" || true)
+            echo "$(date +%T) $DAST_TARGET_URL -> $CODE"
             case "$CODE" in 2*|3*) exit 0 ;; esac
             sleep 15
           done
-          echo "::error::$TARGET nie odpowiada (sprawdz DAST_TARGET_URL, ALB, security group i DJANGO_ALLOWED_HOSTS na stagingu)"
+          echo "::error::$DAST_TARGET_URL nie odpowiada (sprawdz DAST_TARGET_URL, ALB, security group i DJANGO_ALLOWED_HOSTS na stagingu)"
           exit 1
 
-      - name: ZAP baseline (pasywny)
-        if: env.FULL_SCAN != 'true'
-        uses: zaproxy/action-baseline@v0.12.0
-        with:
-          target: ${{ env.TARGET }}
-          rules_file_name: .zap/rules.tsv
-          artifact_name: zap-baseline-report
-          allow_issue_writing: false
-          # zmien na true, gdy wyczyscimy aktualne alerty - wtedy nowa luka da czerwony przebieg
-          fail_action: false
+      # ZAP (uzytkownik zap w kontenerze) zapisuje raport w katalogu workspace
+      - name: katalog na raport
+        run: mkdir -m 777 zap-report
 
-      - name: ZAP full scan (aktywny)
-        if: env.FULL_SCAN == 'true'
-        uses: zaproxy/action-full-scan@v0.10.0
+      - name: ZAP baseline (pasywny, zalogowany)
+        if: env.FULL_SCAN != 'true'
+        uses: zaproxy/action-af@v0.3.0
         with:
-          target: ${{ env.TARGET }}
-          rules_file_name: .zap/rules.tsv
-          cmd_options: -T 20
-          artifact_name: zap-full-report
-          allow_issue_writing: false
-          fail_action: false
+          plan: .zap/plan-baseline.yaml
+          docker_env_vars: |
+            DAST_TARGET_URL
+            DAST_USERNAME
+            DAST_PASSWORD
+
+      - name: ZAP full scan (aktywny, zalogowany)
+        if: env.FULL_SCAN == 'true'
+        uses: zaproxy/action-af@v0.3.0
+        with:
+          plan: .zap/plan-full.yaml
+          docker_env_vars: |
+            DAST_TARGET_URL
+            DAST_USERNAME
+            DAST_PASSWORD
+
+      - name: raport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap-report/
+          if-no-files-found: warn

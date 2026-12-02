@@ -83,13 +83,18 @@ python manage.py test
 
 ## Skan DAST (OWASP ZAP)
 
-Workflow `.github/workflows/dast.yml` skanuje OWASP ZAP wersję stagingową na AWS. Adres bierze ze zmiennej `DAST_TARGET_URL` w środowisku `staging` (Settings → Environments → staging).
+Workflow `.github/workflows/dast.yml` skanuje OWASP ZAP wersję stagingową na AWS jako **zalogowany** użytkownik testowy (plany: `.zap/plan-baseline.yaml`, `.zap/plan-full.yaml`).
 
+W GitHubie (Settings → Environments → staging) muszą być:
+- zmienna `DAST_TARGET_URL` (np. `https://staging.alledroogo.pl`)
+- sekrety `DAST_USERNAME` i `DAST_PASSWORD` - konto testowe istniejące na stagingu (nigdy nie wpisujemy ich do repo)
+
+Kiedy skanuje:
 - po każdym udanym deployu na staging (branch `develop`) - baseline (pasywny)
 - poniedziałek 03:00 UTC - full scan z aktywnymi atakami
 - ręcznie (Actions → dast → Run workflow) - baseline albo full
 
-Produkcji nie skanujemy (aktywne ataki zostawiają śmieci w bazie i mogą zablokować logowanie).
-Raport HTML/MD/JSON jest w artefaktach przebiegu. Wyjątki dopisujemy w `.zap/rules.tsv`.
-Na razie skan nie blokuje (`fail_action: false`) - po wyczyszczeniu alertów przestawić na `true`.
+Produkcji nie skanujemy. Full scan wyklucza z ataków logowanie, rejestrację, zmianę hasła i webhook Stripe (blokada logowania po błędnych próbach). Pozostałe formularze (np. profil) są fuzzowane, więc dane konta testowego mogą się zmieniać.
+Raport HTML/MD/JSON jest w artefakcie `zap-report` przebiegu. Wyjątki od alertów dopisujemy w planach (`.zap/plan-*.yaml`).
+Na razie skan nie blokuje przebiegu - po wyczyszczeniu alertów można dodać `failOnWarning: true` w planie.
 Staging musi mieć adres skanu w `DJANGO_ALLOWED_HOSTS`.
