@@ -1,0 +1,108 @@
+# DAST: skaner OWASP ZAP testuje dzialajaca aplikacje z zewnatrz (jak atakujacy)
+#  - PR do main        -> baseline scan: pasywny, ~kilka minut, nic nie atakuje
+#  - co tydzien / reczny -> full scan: aktywne ataki (SQLi, XSS itp.), do 20 min
+# Aplikacja startuje na runnerze (gunicorn + Postgres), ZAP dziala w dockerze
+# z --network host, wiec widzi ja pod http://localhost:8000.
+# Raporty (html/md/json) laduja w artefaktach przebiegu.
+
+name: dast
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 1"   # poniedzialek 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      scan:
+        description: "Rodzaj skanu"
+        type: choice
+        options: [baseline, full]
+        default: full
+
+# ZAP nie potrzebuje AWS ani zapisu do repo (issues wylaczone nizej)
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  TARGET: http://localhost:8000
+  # PR i reczny "baseline" = pasywny, reszta (cron, reczny "full") = aktywny
+  FULL_SCAN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan == 'full')) && 'true' || 'false' }}
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: alledrogo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # jak na produkcji (DEBUG=False -> naglowki bezpieczenstwa, whitenoise),
+      # tylko bez przekierowania na HTTPS bo w CI nie ma TLS
+      DJANGO_DEBUG: "False"
+      DJANGO_SECRET_KEY: dast-only-not-a-secret
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DJANGO_SECURE_SSL_REDIRECT: "False"
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/alledrogo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: przygotowanie aplikacji
+        run: |
+          python manage.py migrate --noinput
+          python manage.py collectstatic --noinput
+
+      - name: start aplikacji
+        run: |
+          nohup gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 > gunicorn.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null "$TARGET/"; then echo "app gotowa"; exit 0; fi
+            sleep 2
+          done
+          echo "app nie wstala"; cat gunicorn.log; exit 1
+
+      - name: ZAP baseline (pasywny)
+        if: env.FULL_SCAN != 'true'
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: ${{ env.TARGET }}
+          rules_file_name: .zap/rules.tsv
+          artifact_name: zap-baseline-report
+          allow_issue_writing: false
+          # zmien na true, gdy wyczyscimy aktualne alerty - wtedy PR z nowa luka bedzie czerwony
+          fail_action: false
+
+      - name: ZAP full scan (aktywny)
+        if: env.FULL_SCAN == 'true'
+        uses: zaproxy/action-full-scan@v0.10.0
+        with:
+          target: ${{ env.TARGET }}
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -T 20
+          artifact_name: zap-full-report
+          allow_issue_writing: false
+          fail_action: false
+
+      - name: log aplikacji
+        if: always()
+        run: tail -n 100 gunicorn.log || true

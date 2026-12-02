@@ -80,3 +80,13 @@ Jak robicie model z użytkownikiem to `settings.AUTH_USER_MODEL`, nie `User` z d
 ```
 python manage.py test
 ```
+
+## Skan DAST (OWASP ZAP)
+
+Workflow `.github/workflows/dast.yml` stawia aplikację w CI i skanuje ją OWASP ZAP:
+
+- każdy PR do `main` - baseline (pasywny, kilka minut)
+- poniedziałek 03:00 UTC i ręcznie (Actions → dast → Run workflow) - full scan z aktywnymi atakami
+
+Raport HTML/MD/JSON jest w artefaktach przebiegu. Wyjątki dopisujemy w `.zap/rules.tsv`.
+Na razie skan nie blokuje PR (`fail_action: false`) - po wyczyszczeniu alertów przestawić na `true`.
