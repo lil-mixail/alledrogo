@@ -44,13 +44,13 @@ class ProductSecurityTests(TestCase):
     def test_upload_valid_and_fake(self):
         self.client.force_login(self.s)
         url = reverse("products:image_add", args=[self.p.pk])
-        self.client.post(url, {"image": SimpleUploadedFile("a.png", png(), "image/png")})
+        self.client.post(url, {"image": SimpleUploadedFile("oryginalna_nazwa.png", png(), "image/png")})
         self.assertEqual(ProductImage.objects.count(), 1)
         self.client.post(url, {"image": SimpleUploadedFile("b.png", b"<?php echo 1; ?>", "image/png")})
         self.client.post(url, {"image": SimpleUploadedFile("c.svg", b"<svg onload=alert(1)>", "image/svg+xml")})
         self.assertEqual(ProductImage.objects.count(), 1)
         name = ProductImage.objects.first().image.name
-        self.assertNotIn("a.png", name)
+        self.assertNotIn("oryginalna_nazwa", name)
 
     def test_other_seller_cannot_upload(self):
         self.client.force_login(self.s2)
