@@ -1,0 +1,86 @@
+# Plan ZAP Automation Framework: skan PELNY (aktywne ataki) staging jako zalogowany uzytkownik.
+# Zmienne (${...}) pochodza ze srodowiska kontenera - ustawia je workflow dast.yml:
+#   DAST_TARGET_URL, DAST_USERNAME, DAST_PASSWORD (login i haslo z sekretow GitHuba)
+env:
+  contexts:
+    - name: staging
+      urls:
+        - ${DAST_TARGET_URL}
+      includePaths:
+        - ${DAST_TARGET_URL}/.*
+      excludePaths:
+        # nie wylogowujemy sie w trakcie skanu
+        - ${DAST_TARGET_URL}/konto/wyloguj/.*
+        # formularze logowania/rejestracji maja blokade po 5-20 blednych probach
+        # z jednego IP - aktywny skan wpadlby w nia i zablokowal logowanie skanera
+        - ${DAST_TARGET_URL}/konto/logowanie/.*
+        - ${DAST_TARGET_URL}/konto/rejestracja/.*
+        # zmiana hasla uzytkownika skanera
+        - ${DAST_TARGET_URL}/konto/haslo/.*
+        # webhook Stripe - nie atakujemy
+        - ${DAST_TARGET_URL}/zamowienia/stripe/webhook/.*
+      authentication:
+        # przegladarkowe logowanie: formularz Django ma token CSRF
+        method: browser
+        parameters:
+          loginPageUrl: ${DAST_TARGET_URL}/konto/logowanie/
+          loginPageWait: 5
+          browserId: firefox-headless
+        verification:
+          method: response
+          loggedOutRegex: 'Zaloguj się'
+      users:
+        - name: dast
+          credentials:
+            username: ${DAST_USERNAME}
+            password: ${DAST_PASSWORD}
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  # ZAP domyslnie konczy plan, gdy >50% odpowiedzi to bledy/odmowy (u nas czesc to
+  # zamierzone 403/404 z fuzzingu) - nie przerywamy skanu z tego powodu
+  - type: insights
+    parameters:
+      exitAutoLevel: ""
+  - type: passiveScan-config
+    parameters:
+      maxAlertsPerRule: 10
+  - type: spider
+    parameters:
+      context: staging
+      user: dast
+      maxDuration: 5
+  - type: spiderAjax
+    parameters:
+      context: staging
+      user: dast
+      browserId: firefox-headless
+      maxDuration: 3
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: activeScan
+    parameters:
+      context: staging
+      user: dast
+      maxScanDurationInMins: 20
+      maxRuleDurationInMins: 3
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk/zap-report
+      reportFile: zap-report
+      reportTitle: ZAP DAST - staging
+  - type: report
+    parameters:
+      template: traditional-md
+      reportDir: /zap/wrk/zap-report
+      reportFile: zap-report
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/zap-report
+      reportFile: zap-report

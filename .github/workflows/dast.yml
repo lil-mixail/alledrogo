@@ -1,0 +1,107 @@
+# DAST: skaner OWASP ZAP testuje wersje STAGINGOWA na AWS z zewnatrz, jako ZALOGOWANY
+# uzytkownik (konto testowe na stagingu), zeby objac strony dostepne po zalogowaniu.
+#  - po kazdym udanym deployu na staging (workflow "deploy", branch develop) -> baseline (pasywny)
+#  - co tydzien                                                              -> full (aktywne ataki)
+#  - recznie                                                                 -> baseline albo full
+# W GitHubie: Settings -> Environments -> staging:
+#   Environment variables: DAST_TARGET_URL (np. https://staging.alledroogo.pl)
+#   Environment secrets:   DAST_USERNAME, DAST_PASSWORD (konto testowe, tylko staging!)
+# Plany skanu: .zap/plan-baseline.yaml i .zap/plan-full.yaml (ZAP Automation Framework).
+# Produkcji ten workflow NIE skanuje - aktywne ataki zostawiaja smieci w bazie.
+# Raporty (html/md/json) laduja w artefakcie "zap-report" przebiegu.
+
+name: dast
+
+on:
+  workflow_run:
+    workflows: [deploy]
+    types: [completed]
+    branches: [develop]
+  schedule:
+    - cron: "0 3 * * 1"   # poniedzialek 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      scan:
+        description: "Rodzaj skanu (full = aktywne ataki na staging)"
+        type: choice
+        options: [baseline, full]
+        default: baseline
+
+# ZAP nie potrzebuje AWS ani zapisu do repo
+permissions:
+  contents: read
+
+# dwa skany naraz tej samej aplikacji nie maja sensu
+concurrency:
+  group: dast-staging
+  cancel-in-progress: false
+
+env:
+  # full: cron albo reczny wybor "full"; reszta (po deployu, reczny baseline) = baseline
+  FULL_SCAN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan == 'full')) && 'true' || 'false' }}
+
+jobs:
+  zap:
+    # po deployu skanujemy tylko gdy deploy sie udal
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # zmienne i sekrety srodowiska staging (tak samo jak w deployu)
+    environment: staging
+    env:
+      DAST_TARGET_URL: ${{ vars.DAST_TARGET_URL }}
+      DAST_USERNAME: ${{ secrets.DAST_USERNAME }}
+      DAST_PASSWORD: ${{ secrets.DAST_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: czy cel i dane logowania sa ustawione, czy aplikacja odpowiada
+        run: |
+          for V in DAST_TARGET_URL DAST_USERNAME DAST_PASSWORD; do
+            if [ -z "${!V}" ]; then
+              echo "::error::Brak $V w srodowisku staging (Settings -> Environments -> staging)"
+              exit 1
+            fi
+          done
+          # jak aplikacja nie odpowiada, lepiej wywalic sie tu z czytelnym bledem
+          # niz dostac pusty raport z ZAP
+          for i in $(seq 1 20); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$DAST_TARGET_URL/konto/logowanie/" || true)
+            echo "$(date +%T) $DAST_TARGET_URL -> $CODE"
+            case "$CODE" in 2*|3*) exit 0 ;; esac
+            sleep 15
+          done
+          echo "::error::$DAST_TARGET_URL nie odpowiada (sprawdz DAST_TARGET_URL, ALB, security group i DJANGO_ALLOWED_HOSTS na stagingu)"
+          exit 1
+
+      # ZAP (uzytkownik zap w kontenerze) zapisuje raport w katalogu workspace
+      - name: katalog na raport
+        run: mkdir -m 777 zap-report
+
+      - name: ZAP baseline (pasywny, zalogowany)
+        if: env.FULL_SCAN != 'true'
+        uses: zaproxy/action-af@v0.3.0
+        with:
+          plan: .zap/plan-baseline.yaml
+          docker_env_vars: |
+            DAST_TARGET_URL
+            DAST_USERNAME
+            DAST_PASSWORD
+
+      - name: ZAP full scan (aktywny, zalogowany)
+        if: env.FULL_SCAN == 'true'
+        uses: zaproxy/action-af@v0.3.0
+        with:
+          plan: .zap/plan-full.yaml
+          docker_env_vars: |
+            DAST_TARGET_URL
+            DAST_USERNAME
+            DAST_PASSWORD
+
+      - name: raport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap-report/
+          if-no-files-found: warn

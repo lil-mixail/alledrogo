@@ -1,10 +1,10 @@
-# CI: na kazdy PR do main odpalamy testy na takim samym Postgresie jak w RDS
+# CI: na kazdy PR do main i develop testy + SAST
 
 name: ci
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 # CI nie potrzebuje AWS ani zapisu do repo
 permissions:
@@ -50,3 +50,60 @@ jobs:
 
       - name: testy
         run: python manage.py test
+
+  # bledy bezpieczenstwa w kodzie pythona, czerwone tylko przy HIGH
+  bandit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install bandit
+      - name: bandit
+        run: >-
+          bandit -r accounts config core orders products
+          -x "*/migrations/*,*/tests.py,*/test_*.py"
+          --severity-level high --confidence-level medium
+
+  # reguly pod django i pythona, czerwone tylko przy ERROR
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: semgrep
+        run: >-
+          semgrep scan
+          --config p/python --config p/django
+          --severity ERROR --error --metrics=off
+
+  # podatne paczki w requirements.txt i bledna konfiguracja
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 0.35.0 to jedyny tag nieprzepisany w ataku z marca 2026
+      - name: trivy
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # hasla i klucze w commitach z PR
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
