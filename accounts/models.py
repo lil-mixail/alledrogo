@@ -44,12 +44,15 @@ class LoginEvent(models.Model):
         FAILED = "failed", "Nieudane logowanie"
         LOGOUT = "logout", "Wylogowanie"
         LOCKED = "locked", "Zablokowana próba"
+        REVOKED = "revoked", "Wylogowanie innych urządzeń"
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     username = models.CharField(max_length=150, db_index=True)
     kind = models.CharField(max_length=10, choices=Kind.choices)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=255, blank=True)
+    # klucz sesji z udanego logowania, po nim szukamy aktywnych sesji usera
+    session_key = models.CharField(max_length=40, blank=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
@@ -59,3 +62,21 @@ class LoginEvent(models.Model):
 
     def __str__(self):
         return f"{self.created_at:%Y-%m-%d %H:%M} {self.username} {self.kind}"
+
+    @property
+    def device(self):
+        # prosty opis przegladarki i systemu z user-agenta (tylko do wyswietlenia)
+        ua = self.user_agent
+        browser = "Inna przeglądarka"
+        for name, marker in (("Edge", "Edg/"), ("Opera", "OPR/"), ("Firefox", "Firefox/"),
+                             ("Chrome", "Chrome/"), ("Safari", "Safari/")):
+            if marker in ua:
+                browser = name
+                break
+        system = "nieznany system"
+        for name, marker in (("Android", "Android"), ("iOS", "iPhone"), ("iOS", "iPad"),
+                             ("Windows", "Windows"), ("macOS", "Mac OS"), ("Linux", "Linux")):
+            if marker in ua:
+                system = name
+                break
+        return f"{browser} · {system}"

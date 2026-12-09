@@ -12,4 +12,7 @@ urlpatterns = [
     path("wyloguj/", auth_views.LogoutView.as_view(), name="logout"),
     path("profil/", views.profile, name="profile"),
     path("haslo/", views.PasswordChangeView.as_view(), name="password_change"),
+    path("bezpieczenstwo/", views.security, name="security"),
+    # tylko POST
+    path("bezpieczenstwo/wyloguj-inne/", views.logout_other_sessions, name="logout_others"),
 ]

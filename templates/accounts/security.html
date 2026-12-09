@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Bezpieczeństwo konta{% endblock %}
+{% block content %}
+<div class="grid gap-8 md:grid-cols-2">
+  <section class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <h1 class="mb-1 text-2xl font-bold">Aktywne sesje</h1>
+    <p class="mb-6 text-sm text-slate-600">Urządzenia, na których jesteś teraz zalogowany.</p>
+    <table class="w-full text-sm">
+      <thead class="text-left text-slate-500"><tr><th class="pb-2">Zalogowano</th><th class="pb-2">Urządzenie</th><th class="pb-2">IP</th></tr></thead>
+      <tbody>
+        {% for s in sessions %}
+          <tr class="border-t border-slate-100">
+            <td class="py-2">{{ s.created_at|date:"Y-m-d H:i" }}</td>
+            <td class="py-2">
+              {{ s.device }}
+              {% if s.session_key == current_key %}<strong class="text-orange-600">(to urządzenie)</strong>{% endif %}
+            </td>
+            <td class="py-2">{{ s.ip_address|default:"–" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" class="py-2 text-slate-500">Brak aktywnych sesji.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <form method="post" action="{% url 'accounts:logout_others' %}" class="mt-6">
+      {% csrf_token %}
+      <button type="submit" class="rounded-md bg-orange-600 px-4 py-2 font-medium text-white hover:bg-orange-700">Wyloguj ze wszystkich innych urządzeń</button>
+    </form>
+    <p class="mt-4 text-sm text-slate-600">Zmiana hasła też wylogowuje wszystkie inne urządzenia.</p>
+  </section>
+
+  <section class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <h2 class="mb-1 text-lg font-semibold">Nieudane próby logowania</h2>
+    <p class="mb-6 text-sm text-slate-600">Próby wejścia na Twoje konto z ostatnich {{ failed_days }} dni. Jeśli to nie Ty, zmień hasło.</p>
+    <table class="w-full text-sm">
+      <thead class="text-left text-slate-500"><tr><th class="pb-2">Kiedy</th><th class="pb-2">Zdarzenie</th><th class="pb-2">IP</th></tr></thead>
+      <tbody>
+        {% for e in failed %}
+          <tr class="border-t border-slate-100">
+            <td class="py-2">{{ e.created_at|date:"Y-m-d H:i" }}</td>
+            <td class="py-2">{{ e.get_kind_display }}</td>
+            <td class="py-2">{{ e.ip_address|default:"–" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" class="py-2 text-slate-500">Brak nieudanych prób.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="mt-6"><a href="{% url 'accounts:profile' %}" class="text-sm text-orange-600 hover:underline">Wróć do profilu</a></p>
+  </section>
+</div>
+{% endblock %}

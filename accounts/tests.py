@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from .models import LoginEvent, User
 from .permissions import moderator_required, seller_required
-from .security import MAX_FAILED_PER_IP, MAX_FAILED_PER_USER_IP, get_client_ip
+from .security import MAX_FAILED_PER_IP, MAX_FAILED_PER_USER_IP, active_sessions, get_client_ip
 
 PASSWORD = "Bardzo-Dobre-Haslo-123"
 
@@ -131,3 +131,69 @@ class ClientIpTests(TestCase):
         # klient podrobil 1.2.3.4, ALB dopisal prawdziwe 5.6.7.8
         request = self.rf.get("/", REMOTE_ADDR="172.31.0.10", HTTP_X_FORWARDED_FOR="1.2.3.4, 5.6.7.8")
         self.assertEqual(get_client_ip(request), "5.6.7.8")
+
+
+class SessionMonitoringTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ania", "ania@example.com", PASSWORD)
+        self.url = reverse("accounts:security")
+
+    def _login(self, client, ua="Mozilla/5.0 (Windows NT 10.0) Chrome/120.0"):
+        client.post(reverse("accounts:login"), {"username": "ania", "password": PASSWORD}, HTTP_USER_AGENT=ua)
+
+    def test_login_saves_session_key(self):
+        self._login(self.client)
+        event = LoginEvent.objects.get(kind=LoginEvent.Kind.SUCCESS)
+        self.assertEqual(event.session_key, self.client.session.session_key)
+        self.assertEqual(event.device, "Chrome · Windows")
+
+    def test_page_lists_sessions_and_marks_current(self):
+        phone = self.client_class()
+        self._login(phone, ua="Mozilla/5.0 (Linux; Android 14) Firefox/121.0")
+        self._login(self.client)
+        resp = self.client.get(self.url)
+        self.assertEqual(len(resp.context["sessions"]), 2)
+        self.assertContains(resp, "Firefox · Android")
+        self.assertContains(resp, "(to urządzenie)", count=1)
+
+    def test_logout_other_sessions(self):
+        phone = self.client_class()
+        self._login(phone)
+        self._login(self.client)
+        resp = self.client.post(reverse("accounts:logout_others"))
+        self.assertRedirects(resp, self.url)
+        # telefon wylogowany, ten komputer dalej zalogowany
+        self.assertEqual(phone.get(reverse("accounts:profile")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+        self.assertEqual(len(self.client.get(self.url).context["sessions"]), 1)
+        self.assertTrue(LoginEvent.objects.filter(kind=LoginEvent.Kind.REVOKED, user=self.user).exists())
+
+    def test_logout_others_requires_post(self):
+        self._login(self.client)
+        self.assertEqual(self.client.get(reverse("accounts:logout_others")).status_code, 405)
+
+    def test_cannot_logout_other_users_sessions(self):
+        User.objects.create_user("bob", "bob@example.com", PASSWORD)
+        bob = self.client_class()
+        bob.post(reverse("accounts:login"), {"username": "bob", "password": PASSWORD})
+        self._login(self.client)
+        self.client.post(reverse("accounts:logout_others"))
+        self.assertEqual(bob.get(reverse("accounts:profile")).status_code, 200)
+
+    def test_sessions_after_password_change_not_listed(self):
+        phone = self.client_class()
+        self._login(phone)
+        self._login(self.client)
+        self.user.set_password("Inne-Mocne-Haslo-456")
+        self.user.save()
+        self.assertEqual(active_sessions(self.user), [])
+
+    def test_failed_attempts_shown_to_owner(self):
+        self.client.post(reverse("accounts:login"), {"username": "ania", "password": "zle"})
+        self._login(self.client)
+        resp = self.client.get(self.url)
+        self.assertEqual(len(resp.context["failed"]), 1)
+        self.assertContains(resp, "Nieudane logowanie")
+
+    def test_requires_login(self):
+        self.assertEqual(self.client.get(self.url).status_code, 302)
