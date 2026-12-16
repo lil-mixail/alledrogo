@@ -61,8 +61,34 @@ net.ipv4.conf.all.send_redirects = 0
 net.ipv4.conf.default.send_redirects = 0
 net.ipv4.conf.all.rp_filter = 1
 net.ipv4.conf.default.rp_filter = 1
+fs.protected_fifos = 2
+fs.protected_regular = 2
+kernel.kptr_restrict = 2
+kernel.sysrq = 0
+kernel.yama.ptrace_scope = 1
+kernel.perf_event_paranoid = 3
+net.core.bpf_jit_harden = 2
+net.ipv4.conf.all.log_martians = 1
+net.ipv4.conf.default.log_martians = 1
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
 SYSCTL
 sysctl --system
+
+# dodatkowe hardenowanie SSH (przyda sie gdyby trzeba bylo awaryjnie wlaczyc z powrotem)
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/99-hardening.conf << "SSHCFG"
+AllowTcpForwarding no
+X11Forwarding no
+AllowAgentForwarding no
+Compression no
+MaxAuthTries 3
+MaxSessions 2
+ClientAliveCountMax 2
+TCPKeepAlive no
+LogLevel VERBOSE
+SSHCFG
+
 
 # uprawnienia do plikow systemowych
 chmod 644 /etc/passwd
