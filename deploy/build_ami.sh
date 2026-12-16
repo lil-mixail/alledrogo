@@ -27,6 +27,52 @@ DJANGO_DEBUG=False DJANGO_SECRET_KEY=build DATABASE_URL=sqlite:////tmp/build.db 
 chown -R alledrogo:alledrogo /opt/alledrogo
 install -m 644 deploy/alledrogo.service /etc/systemd/system/alledrogo.service
 systemctl daemon-reload
+
+# --- hardening systemu (OS hardening dla L4/L9) ---
+
+# automatyczne aktualizacje bezpieczenstwa
+dnf install -y dnf-automatic
+sed -i 's/^apply_updates = no/apply_updates = yes/' /etc/dnf/automatic.conf
+sed -i 's/^upgrade_type = default/upgrade_type = security/' /etc/dnf/automatic.conf
+systemctl enable --now dnf-automatic.timer
+
+# usuniecie zbednych uslug/pakietow, ktorych aplikacja nie uzywa
+systemctl disable --now cups.service 2>/dev/null || true
+systemctl disable --now avahi-daemon.service 2>/dev/null || true
+dnf remove -y cups avahi 2>/dev/null || true
+
+# auditd
+dnf install -y audit
+cat >> /etc/audit/rules.d/hardening.rules << 'RULES'
+-w /etc/passwd -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/group -p wa -k identity
+-w /etc/sudoers -p wa -k scope
+-w /etc/crontab -p wa -k cron
+-w /var/spool/cron/ -p wa -k cron
+RULES
+systemctl enable --now auditd
+
+# sysctl: wylaczenie przekierowan ICMP, wlaczenie rp_filter
+cat > /etc/sysctl.d/99-hardening.conf << 'SYSCTL'
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+SYSCTL
+sysctl --system
+
+# uprawnienia do plikow systemowych
+chmod 644 /etc/passwd
+chmod 640 /etc/shadow
+chmod 600 /etc/crontab
+find /etc/cron.d /etc/cron.daily /etc/cron.hourly /etc/cron.weekly /etc/cron.monthly -type d -exec chmod 700 {} \;
+
+# SSH wylaczony - dostep tylko przez SSM Session Manager (tak jak na stagingu)
+systemctl disable sshd   # bez --now: Packer polaczony jest przez SSH, zatrzymanie teraz zerwalaby build; usluga po prostu nie wstanie przy nastepnym boocie AMI
+
 # usluga startuje dopiero z user data (tam powstaje /etc/alledrogo.env)
 rm -rf "$SRC"
 echo "Gotowe. Teraz: EC2 -> Actions -> Image and templates -> Create image"
