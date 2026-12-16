@@ -53,7 +53,7 @@ jobs:
       DAST_USERNAME: ${{ secrets.DAST_USERNAME }}
       DAST_PASSWORD: ${{ secrets.DAST_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: czy cel i dane logowania sa ustawione, czy aplikacja odpowiada
         run: |
@@ -80,7 +80,7 @@ jobs:
 
       - name: ZAP baseline (pasywny, zalogowany)
         if: env.FULL_SCAN != 'true'
-        uses: zaproxy/action-af@v0.3.0
+        uses: zaproxy/action-af@d186d5d9536d0f1380e5eaa58168432fefc8ed6d # v0.3.0
         with:
           plan: .zap/plan-baseline.yaml
           docker_env_vars: |
@@ -90,7 +90,7 @@ jobs:
 
       - name: ZAP full scan (aktywny, zalogowany)
         if: env.FULL_SCAN == 'true'
-        uses: zaproxy/action-af@v0.3.0
+        uses: zaproxy/action-af@d186d5d9536d0f1380e5eaa58168432fefc8ed6d # v0.3.0
         with:
           plan: .zap/plan-full.yaml
           docker_env_vars: |
@@ -100,7 +100,7 @@ jobs:
 
       - name: raport
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zap-report
           path: zap-report/

@@ -1,0 +1,15 @@
+# Dependabot: co tydzien sprawdza nowe wersje paczek pip i akcji GitHuba (takze przypietych do SHA)
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

@@ -7,7 +7,7 @@ admin.site.site_header = "Alledrogo – panel administracyjny"
 admin.site.site_title = "Alledrogo admin"
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    path(settings.ADMIN_URL, admin.site.urls),
     path("konto/", include("accounts.urls")),
     path("produkty/", include("products.urls")),
     path("zamowienia/", include("orders.urls")),
