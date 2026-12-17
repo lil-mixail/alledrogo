@@ -1,6 +1,6 @@
 # wersje przypiete na sztywno (==): powtarzalne buildy AMI, Scorecard/OSV sprawdza dokladne wersje
 # aktualizacje robi Dependabot (.github/dependabot.yml), PR-y ida do develop
-Django==5.2.20
+Django==6.1.4
 dj-database-url==3.1.2
 python-dotenv==1.2.4
 psycopg[binary]==3.3.9
