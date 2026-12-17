@@ -3,7 +3,7 @@
 Django==5.2.20
 dj-database-url==3.1.2
 python-dotenv==1.2.4
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.10
 Pillow==13.0.0
 stripe==17.1.0
 gunicorn==27.0.1
