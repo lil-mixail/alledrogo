@@ -9,4 +9,4 @@ stripe==17.1.0
 gunicorn==27.0.1
 whitenoise==6.12.0
 django-storages[s3]==1.14.6
-boto3==1.44.18
+boto3==1.44.23
