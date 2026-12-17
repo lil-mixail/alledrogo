@@ -1,14 +1,19 @@
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.sessions.models import Session
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
-from django.views.decorators.http import require_http_methods
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import LoginForm, ProfileForm, RegisterForm, StyledFormMixin
 from .models import LoginEvent
+from .security import FAILED_HISTORY_DAYS, active_sessions, get_client_ip, get_user_agent
 
 
 @require_http_methods(["GET", "POST"])
@@ -54,3 +59,42 @@ class PasswordChangeView(auth_views.PasswordChangeView):
     def form_valid(self, form):
         messages.success(self.request, "Hasło zostało zmienione.")
         return super().form_valid(form)
+
+
+@login_required
+def security(request):
+    # monitoring sesji: gdzie jestem zalogowany + kto probowal wejsc na moje konto
+    since = timezone.now() - timedelta(days=FAILED_HISTORY_DAYS)
+    failed = LoginEvent.objects.filter(
+        username__iexact=request.user.username,
+        kind__in=[LoginEvent.Kind.FAILED, LoginEvent.Kind.LOCKED],
+        created_at__gte=since,
+    )[:20]
+    return render(request, "accounts/security.html", {
+        "sessions": active_sessions(request.user),
+        "current_key": request.session.session_key,
+        "failed": failed,
+        "failed_days": FAILED_HISTORY_DAYS,
+    })
+
+
+@login_required
+@require_POST
+def logout_other_sessions(request):
+    current = request.session.session_key
+    keys = [e.session_key for e in active_sessions(request.user) if e.session_key != current]
+    # sesje sa w bazie (SESSION_ENGINE = db), usuniecie wiersza = wylogowanie tego urzadzenia
+    Session.objects.filter(session_key__in=keys).delete()
+    LoginEvent.objects.create(
+        user=request.user,
+        username=request.user.get_username(),
+        kind=LoginEvent.Kind.REVOKED,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        session_key=current or "",
+    )
+    if keys:
+        messages.success(request, f"Wylogowano z innych urządzeń ({len(keys)}).")
+    else:
+        messages.info(request, "Nie było innych aktywnych sesji.")
+    return redirect("accounts:security")

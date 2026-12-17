@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Koszyk{% endblock %}
 {% block content %}
 <h1 class="mb-4 text-2xl font-bold">Koszyk</h1>
@@ -90,20 +91,7 @@
       </div>
     </form>
     {% endwith %}
-    <script>
-      // pokazujemy tylko pola wybranego sposobu dostawy (bez JS widać wszystkie)
-      (function () {
-        const form = document.getElementById("delivery-form");
-        const update = () => {
-          const method = form.querySelector("input[name=delivery_method]:checked")?.value;
-          form.querySelectorAll("[data-delivery]").forEach((el) => {
-            el.hidden = method !== undefined && el.dataset.delivery !== method;
-          });
-        };
-        form.addEventListener("change", update);
-        update();
-      })();
-    </script>
+      <script src="{% static 'js/cart.js' %}"></script>
   {% else %}
     <p class="mt-4 text-right text-sm">
       <a href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}" class="text-orange-600 hover:underline">Zaloguj się, aby złożyć zamówienie</a>

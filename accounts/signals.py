@@ -10,7 +10,7 @@ from .security import get_client_ip, get_user_agent
 log = logging.getLogger("alledrogo.security")
 
 
-def _record(kind, request, user=None, username=""):
+def _record(kind, request, user=None, username="", session_key=""):
     ip = get_client_ip(request)
     LoginEvent.objects.create(
         user=user,
@@ -18,13 +18,16 @@ def _record(kind, request, user=None, username=""):
         kind=kind,
         ip_address=ip,
         user_agent=get_user_agent(request),
+        session_key=session_key or "",
     )
     log.info("auth %s user=%s ip=%s", kind, user.get_username() if user else username, ip)
 
 
 @receiver(user_logged_in)
 def on_login(sender, request, user, **kwargs):
-    _record(LoginEvent.Kind.SUCCESS, request, user=user)
+    # login() juz zmienil klucz sesji (ochrona przed session fixation), zapisujemy nowy
+    session_key = request.session.session_key if request is not None else ""
+    _record(LoginEvent.Kind.SUCCESS, request, user=user, session_key=session_key)
 
 
 @receiver(user_logged_out)
