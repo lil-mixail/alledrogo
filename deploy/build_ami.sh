@@ -93,8 +93,12 @@ SSHCFG
 # uprawnienia do plikow systemowych
 chmod 644 /etc/passwd
 chmod 640 /etc/shadow
-chmod 600 /etc/crontab
-find /etc/cron.d /etc/cron.daily /etc/cron.hourly /etc/cron.weekly /etc/cron.monthly -type d -exec chmod 700 {} \;
+# na Amazon Linux 2023 cron nie jest domyslnie zainstalowany, wiec tych plikow i katalogow moze nie byc
+# (bez tego warunku find/chmod konczy sie bledem i przez set -e caly build AMI sie przerywa)
+if [ -f /etc/crontab ]; then chmod 600 /etc/crontab; fi
+for d in /etc/cron.d /etc/cron.daily /etc/cron.hourly /etc/cron.weekly /etc/cron.monthly; do
+  if [ -d "$d" ]; then chmod 700 "$d"; fi
+done
 
 # SSH wylaczony - dostep tylko przez SSM Session Manager (tak jak na stagingu)
 systemctl disable sshd   # bez --now: Packer polaczony jest przez SSH, zatrzymanie teraz zerwalaby build; usluga po prostu nie wstanie przy nastepnym boocie AMI
